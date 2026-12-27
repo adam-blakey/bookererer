@@ -1,0 +1,12 @@
+---
+deployment:
+  tasks:
+    - export APP=$PWD
+    - export BUILD=$HOME/bookererer-build
+    - export PATH=$PATH:/usr/local/cpanel/3rdparty/bin
+    - test -s $APP/shared/.env
+    - rm -rf $BUILD && mkdir -p $BUILD
+    - git archive HEAD | tar -x -C $BUILD
+    - cd $BUILD && composer install --no-dev --no-scripts --no-interaction --no-progress --optimize-autoloader
+    - bash $BUILD/.cpanel-release.sh
+    - rm -rf $BUILD

@@ -1,0 +1,87 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Tests\TestCase;
+
+class AuthTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_login_made_by_the_old_app_can_log_in_and_out(): void
+    {
+        $user = User::factory()->create(['username' => 'nswo']);
+        DB::table('logins')->update(['password' => password_hash('old secret', PASSWORD_BCRYPT, ['cost' => 10])]);
+
+        $this->get('/login')->assertOk();
+        $this->post('/login', ['username' => 'nswo', 'password' => 'old secret'])->assertRedirect('/');
+        $this->assertAuthenticatedAs($user);
+        $this->get('/')->assertOk();
+
+        $this->post('/logout')->assertRedirect('/login');
+        $this->assertGuest();
+    }
+
+    public function test_bad_logins_are_refused(): void
+    {
+        User::factory()->create(['username' => 'nswo']);
+
+        foreach ([['nswo', 'wrong'], ['nobody', 'password'], ["' OR '1'='1", "' OR '1'='1"]] as [$username, $password]) {
+            $this->post('/login', compact('username', 'password'))->assertSessionHasErrors(['username' => __('auth.failed')]);
+        }
+
+        // Not every login in the old database has a password yet.
+        foreach (['', 'plain text'] as $stored) {
+            DB::table('logins')->update(['password' => $stored]);
+            $this->post('/login', ['username' => 'nswo', 'password' => 'plain text'])->assertSessionHasErrors('username');
+        }
+
+        $this->assertGuest();
+    }
+
+    public function test_repeated_logins_are_limited(): void
+    {
+        for ($i = 0; $i < 10; $i++) {
+            $this->post('/login', ['username' => 'nswo', 'password' => 'wrong'])->assertRedirect();
+        }
+
+        $this->post('/login', ['username' => 'nswo', 'password' => 'wrong'])->assertTooManyRequests();
+    }
+
+    public function test_a_password_can_be_reset_once_from_the_emailed_link(): void
+    {
+        Notification::fake();
+        $user = User::factory()->create(['username' => 'nswo', 'email' => 'one@example.com, two@example.com']);
+
+        $this->get('/forgot-password')->assertOk();
+        $this->post('/forgot-password', ['username' => 'nswo'])->assertSessionHas('success');
+
+        $token = null;
+        Notification::assertSentTo($user, function (ResetPassword $notification) use ($user, &$token) {
+            $token = $notification->token;
+
+            return $user->routeNotificationForMail() === ['one@example.com', 'two@example.com']
+                && $notification->toMail($user)->actionUrl === url("/reset-password/{$token}?username=nswo");
+        });
+
+        $this->get("/reset-password/{$token}?username=nswo")->assertOk()->assertSee('nswo');
+        $reset = ['token' => $token, 'username' => 'nswo', 'password' => 'new & secret', 'password_confirmation' => 'new & secret'];
+        $this->post('/reset-password', $reset)->assertRedirect('/login');
+        $this->post('/reset-password', $reset)->assertSessionHasErrors('username');
+        $this->post('/login', ['username' => 'nswo', 'password' => 'new & secret'])->assertRedirect('/');
+        $this->assertAuthenticated();
+    }
+
+    public function test_asking_for_a_reset_does_not_reveal_whether_a_username_exists(): void
+    {
+        Notification::fake();
+
+        $this->post('/forgot-password', ['username' => 'nobody'])->assertSessionHasNoErrors()->assertSessionHas('success');
+        Notification::assertNothingSent();
+    }
+}
