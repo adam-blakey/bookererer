@@ -207,6 +207,16 @@ class BookingTest extends TestCase
         $this->assertDatabaseCount('bookings', 2);
     }
 
+    public function test_acting_on_an_out_of_date_page_explains_what_happened(): void
+    {
+        Booking::factory()->create(['status' => BookingStatus::Accepted]);
+        $this->actingAs(User::factory()->keiron()->create());
+
+        $this->get('/bookings/1/2')->assertRedirect('/')->assertSessionHas('error');
+        $this->post('/bookings/1/2')->assertRedirect('/')->assertSessionHas('error');
+        $this->assertDatabaseCount('bookings', 1);
+    }
+
     public function test_a_change_made_by_someone_else_during_a_save_is_kept(): void
     {
         $ensemble = User::factory()->create();

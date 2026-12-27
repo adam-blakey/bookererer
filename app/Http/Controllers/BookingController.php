@@ -63,8 +63,12 @@ class BookingController
         return $this->save($request, null, BookingStatus::Draft);
     }
 
-    public function edit(Request $request, Booking $booking, BookingStatus $status): View
+    public function edit(Request $request, Booking $booking, BookingStatus $status): View|RedirectResponse
     {
+        if ($booking->status->value >= $status->value) {
+            return $this->alreadyUpdated();
+        }
+
         Gate::authorize('move', [$booking, $status]);
 
         return $this->form($request->user(), $booking, $status);
@@ -72,8 +76,8 @@ class BookingController
 
     public function update(Request $request, Booking $booking, BookingStatus $status): RedirectResponse
     {
-        // A double-click, or someone else who got there first.
-        if ($booking->status === $status) {
+        // A double-click, or someone else who got there first: statuses only go up.
+        if ($booking->status->value >= $status->value) {
             return $this->alreadyUpdated();
         }
 
