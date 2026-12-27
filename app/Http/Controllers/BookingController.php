@@ -72,9 +72,9 @@ class BookingController
 
     public function update(Request $request, Booking $booking, BookingStatus $status): RedirectResponse
     {
-        // A double-click sends the same change twice.
+        // A double-click, or someone else who got there first.
         if ($booking->status === $status) {
-            return $this->saved();
+            return $this->alreadyUpdated();
         }
 
         Gate::authorize('move', [$booking, $status]);
@@ -135,12 +135,8 @@ class BookingController
 
         // The lock stops two requests from taking the same booking_ID or making the same status change.
         return Cache::lock('save-booking', 10)->block(5, function () use ($request, $booking, $status, $user, $data, $editable, $start, $end, $ensemble) {
-            $current = $booking ? Booking::current()->where('booking_ID', $booking->booking_ID)->value('status') : null;
-
-            if ($current !== $booking?->status) {
-                return $current === $status
-                    ? $this->saved()
-                    : to_route('bookings.index')->with('error', 'That booking has just been updated by someone else.');
+            if ($booking && Booking::current()->where('booking_ID', $booking->booking_ID)->value('status') !== $booking->status) {
+                return $this->alreadyUpdated();
             }
 
             if (in_array('date', $editable)) {
@@ -167,12 +163,12 @@ class BookingController
                 'emails_sent' => 0,
             ]);
 
-            return $this->saved();
+            return to_route('bookings.index')->with('success', 'Booking saved.');
         });
     }
 
-    private function saved(): RedirectResponse
+    private function alreadyUpdated(): RedirectResponse
     {
-        return to_route('bookings.index')->with('success', 'Booking saved.');
+        return to_route('bookings.index')->with('error', 'That booking has already been updated. Please check its details below.');
     }
 }

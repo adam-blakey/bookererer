@@ -6,6 +6,7 @@ use App\Enums\BookingStatus;
 use App\Models\Booking;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Gate;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -202,8 +203,23 @@ class BookingTest extends TestCase
         $this->actingAs($ensemble);
 
         $this->post('/bookings/1/5')->assertRedirect('/')->assertSessionHas('success');
-        $this->post('/bookings/1/5')->assertRedirect('/')->assertSessionHas('success');
+        $this->post('/bookings/1/5')->assertRedirect('/')->assertSessionHas('error');
         $this->assertDatabaseCount('bookings', 2);
+    }
+
+    public function test_a_change_made_by_someone_else_during_a_save_is_kept(): void
+    {
+        $ensemble = User::factory()->create();
+        Booking::factory()->create(['booking_ensemble' => $ensemble->ID, 'status' => BookingStatus::Accepted]);
+        // Runs between the permission check and the save.
+        Gate::after(function () use ($ensemble) {
+            Booking::factory()->create(['booking_ID' => 1, 'booking_ensemble' => $ensemble->ID, 'status' => BookingStatus::Cancelled, 'name' => 'Theirs']);
+        });
+
+        $this->actingAs($ensemble)->post('/bookings/1/4', $this->details($ensemble))->assertRedirect('/')->assertSessionHas('error');
+
+        $this->assertDatabaseCount('bookings', 2);
+        $this->assertSame('Theirs', Booking::current()->sole()->name);
     }
 
     public function test_mistyped_years_are_refused(): void

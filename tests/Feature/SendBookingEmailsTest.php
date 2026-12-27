@@ -34,6 +34,13 @@ class SendBookingEmailsTest extends TestCase
             && $mail->hasTo('keiron@example.com') && $mail->hasCc('one@example.com') && $mail->hasCc('two@example.com'));
     }
 
+    public function test_the_plain_text_email_is_readable(): void
+    {
+        $booking = Booking::factory()->create(['name' => "Bob's gig", 'location' => 'Town Hall']);
+
+        (new BookingUpdated($booking))->assertSeeInOrderInText(["Title: Bob's gig", 'Location: Town Hall']);
+    }
+
     public function test_a_failed_email_is_tried_again_and_does_not_stop_the_others(): void
     {
         User::factory()->keiron()->create();

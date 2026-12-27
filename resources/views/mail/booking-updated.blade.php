@@ -4,10 +4,10 @@
 Updated {{ $booking->updated_datetime->format('Y-m-d H:i') }}
 
 <table width="100%" cellpadding="4">
-<tr><td>Title</td><td align="right"><strong>{{ $booking->name }}</strong></td></tr>
-<tr><td>Date and time</td><td align="right"><strong>{{ $booking->dateRange() }}</strong></td></tr>
-<tr><td>Location</td><td align="right"><strong>{{ $booking->location }}</strong></td></tr>
-<tr><td>Ensemble</td><td align="right"><strong>{{ $booking->ensemble->name }}</strong></td></tr>
+<tr><td>Title: </td><td align="right"><strong>{{ $booking->name }}</strong></td></tr>
+<tr><td>Date and time: </td><td align="right"><strong>{{ $booking->dateRange() }}</strong></td></tr>
+<tr><td>Location: </td><td align="right"><strong>{{ $booking->location }}</strong></td></tr>
+<tr><td>Ensemble: </td><td align="right"><strong>{{ $booking->ensemble->name }}</strong></td></tr>
 </table>
 
 <x-mail::button :url="route('bookings.index')">
