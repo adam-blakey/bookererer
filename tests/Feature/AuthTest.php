@@ -79,9 +79,11 @@ class AuthTest extends TestCase
 
     public function test_asking_for_a_reset_does_not_reveal_whether_a_username_exists(): void
     {
-        Notification::fake();
+        User::factory()->create(['username' => 'nswo']);
+        config(['mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
 
-        $this->post('/forgot-password', ['username' => 'nobody'])->assertSessionHasNoErrors()->assertSessionHas('success');
-        Notification::assertNothingSent();
+        foreach (['nswo', 'nobody'] as $username) {
+            $this->post('/forgot-password', compact('username'))->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success');
+        }
     }
 }

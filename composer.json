@@ -4,8 +4,7 @@
     "description": "Booking requests between ensembles and Keiron Anderson.",
     "require": {
         "php": "^8.5",
-        "laravel/framework": "^13.17",
-        "laravel/tinker": "^3.0"
+        "laravel/framework": "^13.17"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

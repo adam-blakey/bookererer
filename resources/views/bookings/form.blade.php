@@ -12,11 +12,16 @@
       <h3 class="card-title">{{ $status->action() }}</h3>
     </div>
     <div class="card-body">
-      @if (session('clash'))
+      @if (session('clashes'))
         <div class="alert alert-warning" role="alert">
-          {{ session('clash.message') }} <strong>Please submit again if you intend to ignore this warning.</strong>
+          There are existing bookings on the same day:
+          <ul>
+            @foreach (session('clashes') as $id => $clash)
+              <li>{{ $clash }}<input type="hidden" name="clash_agreed[]" value="{{ $id }}"></li>
+            @endforeach
+          </ul>
+          <strong>Please submit again if you intend to ignore this warning.</strong>
         </div>
-        <input type="hidden" name="clash_agreed" value="{{ session('clash.id') }}">
       @endif
 
       @if ($status->editable())

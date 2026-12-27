@@ -72,6 +72,11 @@ class BookingController
 
     public function update(Request $request, Booking $booking, BookingStatus $status): RedirectResponse
     {
+        // A double-click sends the same change twice.
+        if ($booking->status === $status) {
+            return $this->saved();
+        }
+
         Gate::authorize('move', [$booking, $status]);
 
         return $this->save($request, $booking, $status);
@@ -96,12 +101,15 @@ class BookingController
         $user = $request->user();
         $editable = $status->editable();
 
+        // The old app's date columns may be 32-bit, which end in January 2038.
+        $date = ['required', 'date_format:Y-m-d', 'after:2000-01-01', 'before:2038-01-01'];
+
         $data = $request->validate(Arr::only([
             'name' => ['required', 'string', 'max:255'],
             'ensemble' => ['required', Rule::in($user->bookableEnsembles()->pluck('ID'))],
-            'date' => ['required', 'date_format:Y-m-d'],
+            'date' => $date,
             'time' => ['required', 'date_format:H:i'],
-            'date_end' => ['required', 'date_format:Y-m-d'],
+            'date_end' => $date,
             'time_end' => ['required', 'date_format:H:i'],
             'location' => ['required', 'string', 'max:255'],
         ], $editable));
@@ -127,18 +135,21 @@ class BookingController
 
         // The lock stops two requests from taking the same booking_ID or making the same status change.
         return Cache::lock('save-booking', 10)->block(5, function () use ($request, $booking, $status, $user, $data, $editable, $start, $end, $ensemble) {
-            if ($booking && Booking::current()->where('booking_ID', $booking->booking_ID)->value('status') !== $booking->status) {
-                return to_route('bookings.index')->with('error', 'That booking has just been updated by someone else.');
+            $current = $booking ? Booking::current()->where('booking_ID', $booking->booking_ID)->value('status') : null;
+
+            if ($current !== $booking?->status) {
+                return $current === $status
+                    ? $this->saved()
+                    : to_route('bookings.index')->with('error', 'That booking has just been updated by someone else.');
             }
 
             if (in_array('date', $editable)) {
-                $clash = Booking::clashingWith($start, $end, $booking?->booking_ID)->with('ensemble')->first();
+                $clashes = Booking::clashingWith($start, $end, $booking?->booking_ID)->with('ensemble')->get();
 
-                if ($clash && $request->input('clash_agreed') !== (string) $clash->booking_ID) {
-                    return back()->withInput()->with('clash', [
-                        'id' => $clash->booking_ID,
-                        'message' => "There is an existing booking on the same day by {$clash->ensemble->name}, titled {$clash->name}: {$clash->dateRange()}.",
-                    ]);
+                if ($clashes->whereNotIn('booking_ID', (array) $request->input('clash_agreed'))->isNotEmpty()) {
+                    return back()->withInput()->with('clashes', $clashes->mapWithKeys(fn (Booking $clash) => [
+                        $clash->booking_ID => "{$clash->name}, by {$clash->ensemble->name}: {$clash->dateRange()}",
+                    ])->all());
                 }
             }
 
@@ -156,7 +167,12 @@ class BookingController
                 'emails_sent' => 0,
             ]);
 
-            return to_route('bookings.index')->with('success', 'Booking saved.');
+            return $this->saved();
         });
+    }
+
+    private function saved(): RedirectResponse
+    {
+        return to_route('bookings.index')->with('success', 'Booking saved.');
     }
 }

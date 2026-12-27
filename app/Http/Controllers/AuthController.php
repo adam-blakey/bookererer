@@ -36,9 +36,11 @@ class AuthController
 
     public function sendResetLink(Request $request): RedirectResponse
     {
-        Password::sendResetLink($request->validate(['username' => ['required', 'string']]));
+        $credentials = $request->validate(['username' => ['required', 'string']]);
 
-        // The same answer whether or not the username exists.
+        // Sent after the response, so that neither its speed nor a mail failure shows whether the username exists.
+        defer(fn () => Password::sendResetLink($credentials));
+
         return back()->with('success', 'If that username exists, we have emailed it a link to reset the password.');
     }
 

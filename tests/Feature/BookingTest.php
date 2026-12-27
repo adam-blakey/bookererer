@@ -183,19 +183,58 @@ class BookingTest extends TestCase
         $this->assertDatabaseCount('bookings', 1);
     }
 
-    public function test_a_clash_must_be_agreed_to(): void
+    public function test_an_administrator_can_move_any_booking_and_a_disabled_login_none(): void
+    {
+        $disabled = User::factory()->create(['user_level' => 0]);
+        Booking::factory()->create(['booking_ensemble' => $disabled->ID, 'status' => BookingStatus::Accepted]);
+
+        $this->actingAs($disabled)->post('/bookings', $this->details($disabled))->assertForbidden();
+        $this->post('/bookings/1/4', $this->details($disabled))->assertForbidden();
+
+        $this->switchTo(User::factory()->administrator()->create())->post('/bookings/1/4', $this->details($disabled))->assertRedirect('/');
+        $this->assertSame(BookingStatus::Confirmed, Booking::current()->sole()->status);
+    }
+
+    public function test_sending_a_change_twice_saves_it_once(): void
     {
         $ensemble = User::factory()->create();
-        $clash = Booking::factory()->create(['datetime' => '2030-07-01 09:00', 'datetime_end' => '2030-07-01 10:00']);
+        Booking::factory()->create(['booking_ensemble' => $ensemble->ID, 'status' => BookingStatus::Confirmed]);
+        $this->actingAs($ensemble);
 
-        $this->actingAs($ensemble)->from('/bookings/create')->post('/bookings', $this->details($ensemble))
-            ->assertRedirect('/bookings/create')
-            ->assertSessionHas('clash.id', $clash->booking_ID);
-        $this->get('/bookings/create')->assertSee('existing booking on the same day')->assertSee('Summer concert');
-        $this->assertDatabaseCount('bookings', 1);
-
-        $this->post('/bookings', $this->details($ensemble, ['clash_agreed' => (string) $clash->booking_ID]))->assertRedirect('/');
+        $this->post('/bookings/1/5')->assertRedirect('/')->assertSessionHas('success');
+        $this->post('/bookings/1/5')->assertRedirect('/')->assertSessionHas('success');
         $this->assertDatabaseCount('bookings', 2);
+    }
+
+    public function test_mistyped_years_are_refused(): void
+    {
+        $ensemble = User::factory()->create();
+
+        foreach (['0203-07-01', '2226-07-01'] as $date) {
+            $this->actingAs($ensemble)
+                ->post('/bookings', $this->details($ensemble, ['date' => $date, 'date_end' => $date]))
+                ->assertSessionHasErrors(['date', 'date_end']);
+        }
+    }
+
+    public function test_every_clash_must_be_agreed_to(): void
+    {
+        $ensemble = User::factory()->create();
+        foreach (['First clash', 'Second clash'] as $name) {
+            Booking::factory()->create(['name' => $name, 'datetime' => '2030-07-01 09:00', 'datetime_end' => '2030-07-01 10:00']);
+        }
+
+        $this->actingAs($ensemble)->from('/bookings/create')->post('/bookings', $this->details($ensemble))->assertRedirect('/bookings/create');
+        $this->get('/bookings/create')->assertSee(['First clash', 'Second clash', 'Summer concert']);
+
+        $this->post('/bookings', $this->details($ensemble, ['clash_agreed' => ['1']]))->assertSessionHas('clashes');
+        $this->assertDatabaseCount('bookings', 2);
+
+        // Sent twice, as by a double-click: the second one clashes with the first.
+        $agreed = $this->details($ensemble, ['clash_agreed' => ['1', '2']]);
+        $this->post('/bookings', $agreed)->assertRedirect('/');
+        $this->post('/bookings', $agreed)->assertSessionHas('clashes');
+        $this->assertDatabaseCount('bookings', 3);
     }
 
     public function test_cancelled_bookings_and_other_days_do_not_clash(): void
@@ -205,7 +244,7 @@ class BookingTest extends TestCase
         Booking::factory()->create(['datetime' => '2030-06-30 09:00', 'datetime_end' => '2030-06-30 23:59']);
         Booking::factory()->create(['datetime' => '2030-07-02 00:00', 'datetime_end' => '2030-07-02 10:00']);
 
-        $this->actingAs($ensemble)->post('/bookings', $this->details($ensemble))->assertSessionMissing('clash');
+        $this->actingAs($ensemble)->post('/bookings', $this->details($ensemble))->assertSessionMissing('clashes');
         $this->assertDatabaseCount('bookings', 4);
     }
 

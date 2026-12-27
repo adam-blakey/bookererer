@@ -46,13 +46,19 @@ The deploy job is skipped until these are set in GitHub:
 
 On the server, once:
 
-1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`.
+1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty.
 2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with `APP_ENV=production`, `APP_DEBUG=false`, the `https://` address as `APP_URL`, and an `APP_KEY` (`php artisan key:generate --show` on any copy).
 3. Set the domain's PHP version to 8.5. After the first deploy, set its document root to `~/domains/<domain>/current/public`.
 
 ### Moving from the old PHP app
 
-The app uses the old app's `logins` and `bookings` tables as they are, and existing passwords keep working. **Back up the database first.** The first `php artisan migrate` adds a `password_resets` table and turns the HTML entities the old app stored in names and locations back into plain text. Once it has run, do not serve the old app from the same database: it prints that text unescaped.
+The app uses the old app's `logins` and `bookings` tables as they are, and existing passwords keep working. The first deploy adds a `password_resets` table and turns the HTML entities the old app stored in names and locations back into plain text. The old app prints that text unescaped, so it must never run on the database again. In this order:
+
+1. Take the old app offline: remove the cron entry for `cron.php` and move the old files out of the web root (and out of `~/domains/<domain>`, if they are there). Keep `config.php` for its settings.
+2. Back up the database.
+3. Follow the server steps above, filling in `shared/.env` from the table below, and run the first deploy.
+4. Set the document root, check that you can log in, then add the new cron entry from "Emails".
+5. Delete the old files. The `logins_sessions` and `password_reset_tokens` tables are no longer used and can be dropped.
 
 | Old `config.php` | `.env` |
 | --- | --- |
@@ -62,5 +68,3 @@ The app uses the old app's `logins` and `bookings` tables as they are, and exist
 | `db_host`, `db_name`, `db_username`, `db_password` | `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, with `DB_CONNECTION=mysql` |
 | `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password` | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, with `MAIL_MAILER=smtp` and `MAIL_SCHEME=smtps` |
 | `email_from` | `MAIL_FROM_ADDRESS` |
-
-Replace the cron entry for `cron.php` with the one above, and delete the old app's files from the server. Its `logins_sessions` and `password_reset_tokens` tables are no longer used and can be dropped.
