@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Mail;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -32,6 +33,55 @@ class SendBookingEmailsTest extends TestCase
             && $mail->hasTo('one@example.com') && $mail->hasTo('two@example.com') && $mail->hasCc('keiron@example.com'));
         Mail::assertSent(BookingUpdated::class, fn ($mail) => $mail->booking->status === BookingStatus::Submitted
             && $mail->hasTo('keiron@example.com') && $mail->hasCc('one@example.com') && $mail->hasCc('two@example.com'));
+    }
+
+    /** @return array<string, array{BookingStatus, string}> */
+    public static function recipients(): array
+    {
+        return [
+            'draft' => [BookingStatus::Draft, 'ensemble'],
+            'submitted' => [BookingStatus::Submitted, 'keiron'],
+            'rejected' => [BookingStatus::Rejected, 'keiron'],
+            'accepted' => [BookingStatus::Accepted, 'ensemble'],
+            'confirmed' => [BookingStatus::Confirmed, 'keiron'],
+            'cancelled' => [BookingStatus::Cancelled, 'keiron'],
+        ];
+    }
+
+    #[DataProvider('recipients')]
+    public function test_who_each_status_is_addressed_to(BookingStatus $status, string $to): void
+    {
+        Mail::fake();
+        User::factory()->keiron()->create(['email' => 'keiron@example.com']);
+        $ensemble = User::factory()->create(['email' => 'ensemble@example.com']);
+        Booking::factory()->create(['booking_ensemble' => $ensemble->ID, 'status' => $status]);
+
+        $this->artisan('bookings:send-emails')->assertSuccessful();
+
+        $cc = $to === 'keiron' ? 'ensemble' : 'keiron';
+        Mail::assertSent(BookingUpdated::class, fn ($mail) => $mail->hasTo("{$to}@example.com") && $mail->hasCc("{$cc}@example.com"));
+    }
+
+    public function test_keiron_is_not_copied_in_on_his_own_booking(): void
+    {
+        Mail::fake();
+        $keiron = User::factory()->keiron()->create(['email' => 'keiron@example.com']);
+        Booking::factory()->create(['booking_ensemble' => $keiron->ID, 'status' => BookingStatus::Confirmed]);
+
+        $this->artisan('bookings:send-emails')->assertSuccessful();
+
+        Mail::assertSent(BookingUpdated::class, fn ($mail) => $mail->hasTo('keiron@example.com') && $mail->cc === []);
+    }
+
+    public function test_a_booking_whose_ensemble_was_deleted_still_reaches_keiron(): void
+    {
+        Mail::fake();
+        User::factory()->keiron()->create(['email' => 'keiron@example.com']);
+        Booking::factory()->create(['booking_ensemble' => 999]);
+
+        $this->artisan('bookings:send-emails')->assertSuccessful();
+
+        Mail::assertSent(BookingUpdated::class, fn ($mail) => $mail->hasCc('keiron@example.com'));
     }
 
     public function test_the_plain_text_email_is_readable(): void
