@@ -5,8 +5,11 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
 
 class AuthTest extends TestCase
@@ -44,6 +47,29 @@ class AuthTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_logging_in_changes_the_session_and_returns_to_the_page_asked_for(): void
+    {
+        User::factory()->create(['username' => 'nswo']);
+        $this->get('/bookings/create')->assertRedirect('/login');
+        $before = session()->getId();
+
+        $this->post('/login', ['username' => 'nswo', 'password' => 'password'])->assertRedirect('/bookings/create');
+
+        $this->assertNotSame($before, session()->getId());
+    }
+
+    public function test_a_changed_password_logs_out_other_sessions(): void
+    {
+        $user = User::factory()->create(['username' => 'nswo']);
+        $this->post('/login', ['username' => 'nswo', 'password' => 'password']);
+        $this->get('/')->assertOk();
+
+        $user->forceFill(['password' => 'changed elsewhere'])->save();
+        Auth::forgetGuards();
+
+        $this->get('/')->assertRedirect('/login');
+    }
+
     public function test_repeated_logins_are_limited(): void
     {
         for ($i = 0; $i < 10; $i++) {
@@ -75,6 +101,26 @@ class AuthTest extends TestCase
         $this->post('/reset-password', $reset)->assertSessionHasErrors('username');
         $this->post('/login', ['username' => 'nswo', 'password' => 'new & secret'])->assertRedirect('/');
         $this->assertAuthenticated();
+    }
+
+    public function test_bad_resets_are_refused(): void
+    {
+        $user = User::factory()->create(['username' => 'nswo']);
+        $other = User::factory()->create(['username' => 'other']);
+        $token = Password::createToken($user);
+        $reset = fn (array $changes) => $this->post('/reset-password', [
+            'token' => $token, 'username' => 'nswo', 'password' => 'new secret', 'password_confirmation' => 'new secret', ...$changes,
+        ]);
+
+        $reset(['password' => 'short', 'password_confirmation' => 'short'])->assertSessionHasErrors('password');
+        $reset(['password_confirmation' => 'different'])->assertSessionHasErrors('password');
+        $reset(['token' => 'wrong'])->assertSessionHasErrors('username');
+        $reset(['username' => 'other'])->assertSessionHasErrors('username');
+        $this->travel(61)->minutes();
+        $reset([])->assertSessionHasErrors('username');
+
+        $this->assertTrue(Hash::check('password', $user->fresh()->password));
+        $this->assertTrue(Hash::check('password', $other->fresh()->password));
     }
 
     public function test_asking_for_a_reset_does_not_reveal_whether_a_username_exists(): void

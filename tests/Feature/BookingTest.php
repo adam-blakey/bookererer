@@ -217,6 +217,107 @@ class BookingTest extends TestCase
         $this->assertDatabaseCount('bookings', 1);
     }
 
+    public function test_keiron_submitting_his_own_draft_twice_confirms_it_once(): void
+    {
+        $keiron = User::factory()->keiron()->create();
+        Booking::factory()->create(['booking_ensemble' => $keiron->ID]);
+        $this->actingAs($keiron);
+
+        $this->post('/bookings/1/1', $this->details($keiron))->assertRedirect('/')->assertSessionHas('success');
+        $this->post('/bookings/1/1', $this->details($keiron))->assertRedirect('/')->assertSessionHas('error');
+        $this->assertDatabaseCount('bookings', 2);
+        $this->assertSame(BookingStatus::Confirmed, Booking::current()->sole()->status);
+    }
+
+    public function test_keiron_can_create_a_draft_for_an_ensemble(): void
+    {
+        $ensemble = User::factory()->create();
+
+        $this->actingAs(User::factory()->keiron()->create())->post('/bookings', $this->details($ensemble))->assertRedirect('/');
+
+        $booking = Booking::sole();
+        $this->assertSame(BookingStatus::Draft, $booking->status);
+        $this->assertSame($ensemble->ID, $booking->booking_ensemble);
+    }
+
+    public function test_the_list_only_offers_the_actions_a_user_may_take(): void
+    {
+        $owner = User::factory()->create();
+        Booking::factory()->create(['booking_ensemble' => $owner->ID, 'status' => BookingStatus::Submitted]);
+        Booking::factory()->create(['booking_ensemble' => $owner->ID, 'status' => BookingStatus::Accepted]);
+        [$accept, $decline, $confirm] = [url('/bookings/1/3'), url('/bookings/1/2'), url('/bookings/2/4')];
+
+        $this->switchTo($owner)->get('/')->assertDontSee($accept)->assertDontSee($decline)->assertSee($confirm);
+        $this->switchTo(User::factory()->create())->get('/')->assertDontSee($accept)->assertDontSee($decline)->assertDontSee($confirm);
+        $this->switchTo(User::factory()->keiron()->create())->get('/')->assertSee($accept)->assertSee($decline)->assertDontSee($confirm);
+        $this->switchTo(User::factory()->administrator()->create())->get('/')->assertSee([$accept, $decline, $confirm]);
+    }
+
+    public function test_the_latest_dates_are_listed_first(): void
+    {
+        Booking::factory()->create(['name' => 'Sooner', 'datetime' => '2030-01-01 10:00']);
+        Booking::factory()->create(['name' => 'Later', 'datetime' => '2030-02-01 10:00']);
+
+        $this->actingAs(User::factory()->create())->get('/')->assertSeeInOrder(['Later', 'Sooner']);
+    }
+
+    public function test_the_final_times_must_also_be_in_order(): void
+    {
+        $ensemble = User::factory()->create();
+        Booking::factory()->create(['booking_ensemble' => $ensemble->ID, 'status' => BookingStatus::Accepted]);
+
+        $this->actingAs($ensemble)
+            ->post('/bookings/1/4', $this->details($ensemble, ['time' => '20:00', 'time_end' => '19:00']))
+            ->assertSessionHasErrors('time_end');
+        $this->assertDatabaseCount('bookings', 1);
+    }
+
+    public function test_unknown_bookings_and_statuses_are_not_found(): void
+    {
+        Booking::factory()->create();
+        Booking::factory()->create(['deleted' => 1]);
+        $this->actingAs(User::factory()->administrator()->create());
+
+        foreach (['/bookings/1/6', '/bookings/2/1', '/bookings/3/1', '/bookings/x/1', '/bookings/1/3/email'] as $url) {
+            $this->get($url)->assertNotFound();
+        }
+    }
+
+    public function test_a_deleted_change_falls_back_to_the_one_before(): void
+    {
+        Booking::factory()->create(['name' => 'Kept']);
+        Booking::factory()->create(['booking_ID' => 1, 'name' => 'Removed', 'status' => BookingStatus::Submitted, 'deleted' => 1]);
+
+        $this->actingAs(User::factory()->create())->get('/')->assertSee('Kept')->assertDontSee('Removed');
+    }
+
+    public function test_date_ranges_are_readable(): void
+    {
+        $range = fn (string $start, string $end) => (new Booking(['datetime' => $start, 'datetime_end' => $end]))->dateRange();
+
+        $this->assertSame('Tuesday, 1st January 2030 at 10:00', $range('2030-01-01 10:00', '2030-01-01 10:00'));
+        $this->assertSame('Tuesday, 1st January 2030 at 10:00 — 12:30', $range('2030-01-01 10:00', '2030-01-01 12:30'));
+        $this->assertSame(
+            'Monday, 31st December 2029 at 22:00 — Tuesday, 1st January 2030 at 01:00',
+            $range('2029-12-31 22:00', '2030-01-01 01:00'),
+        );
+    }
+
+    public function test_the_calendar_file_escapes_text_and_uses_utc(): void
+    {
+        $booking = Booking::factory()->create([
+            'name' => "Strings, brass; wind\nEND:VEVENT",
+            'datetime' => '2030-07-01 19:00',
+            'datetime_end' => '2030-07-01 21:00',
+        ]);
+
+        $lines = explode("\r\n", rawurldecode($booking->calendarLinks()['ICS']));
+
+        $this->assertContains('SUMMARY:Strings\, brass\; wind END:VEVENT', $lines);
+        $this->assertContains('DTSTART:20300701T180000Z', $lines);
+        $this->assertContains('DTEND:20300701T200000Z', $lines);
+    }
+
     public function test_a_change_made_by_someone_else_during_a_save_is_kept(): void
     {
         $ensemble = User::factory()->create();
@@ -272,6 +373,26 @@ class BookingTest extends TestCase
 
         $this->actingAs($ensemble)->post('/bookings', $this->details($ensemble))->assertSessionMissing('clashes');
         $this->assertDatabaseCount('bookings', 4);
+    }
+
+    public function test_a_booking_inside_a_longer_one_clashes(): void
+    {
+        $ensemble = User::factory()->create();
+        Booking::factory()->create(['datetime' => '2030-06-28 09:00', 'datetime_end' => '2030-07-04 10:00']);
+
+        $this->actingAs($ensemble)->post('/bookings', $this->details($ensemble))->assertSessionHas('clashes');
+        $this->assertDatabaseCount('bookings', 1);
+    }
+
+    public function test_a_booking_does_not_clash_with_itself_or_a_deleted_one(): void
+    {
+        $ensemble = User::factory()->create();
+        $times = ['datetime' => '2030-07-01 19:00', 'datetime_end' => '2030-07-01 21:30'];
+        Booking::factory()->create(['booking_ensemble' => $ensemble->ID, ...$times]);
+        Booking::factory()->create(['deleted' => 1, ...$times]);
+
+        $this->actingAs($ensemble)->post('/bookings/1/1', $this->details($ensemble))->assertSessionMissing('clashes');
+        $this->assertSame(BookingStatus::Submitted, Booking::current()->sole()->status);
     }
 
     public function test_the_old_apps_links_still_work(): void
