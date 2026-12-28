@@ -44,13 +44,14 @@ jobs:
       security-events: write
       actions: read
 
-  # Skipped, with the jobs after it, until the CPANEL_HOST repository variable is set; see "Deployment" in README.md.
+  # Environment variables are available to the job after its environment is selected,
+  # so do not check CPANEL_HOST in this job-level condition.
   # Dev runs the pull request's code, so only the owner's own pull requests and pushes are deployed.
   deploy_dev:
     if: >-
-      vars.CPANEL_HOST != '' && (github.ref == 'refs/heads/main' ||
+      github.ref == 'refs/heads/main' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login == github.repository_owner && github.actor == github.repository_owner))
+      github.event.pull_request.user.login == github.repository_owner && github.actor == github.repository_owner)
     needs: test
     runs-on: ubuntu-24.04
     # Queued, as a cancelled run on main would not reach qa.
