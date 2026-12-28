@@ -2,7 +2,7 @@
 deployment:
   tasks:
     - export APP=$PWD
-    - export BUILD=$HOME/bookererer-build
+    - export BUILD=$HOME/bookererer-build/$(basename $PWD)
     - export PATH=$PATH:/usr/local/cpanel/3rdparty/bin
     - test -s $APP/shared/.env
     - rm -rf $BUILD && mkdir -p $BUILD

@@ -1,0 +1,19 @@
+name: Conventional Commits
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  commit_messages:
+    # Dependabot's subjects are set in dependabot.yml, and its bodies have lines over the limit.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: wagoid/commitlint-github-action@v6.2.1
+        with:
+          helpURL: https://github.com/${{ github.repository }}/blob/main/.github/pull_request_template.md

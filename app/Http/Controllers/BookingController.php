@@ -41,7 +41,7 @@ class BookingController
                     ->where('revisions.deleted', 0), 'first_created')
                 ->withCasts(['first_created' => 'datetime'])
                 ->with('ensemble')
-                ->orderBy($sort, $order)
+                ->orderBy($sort, strtolower($order))
                 ->get(),
             'sorts' => self::SORTS,
             'sort' => $sort,

@@ -25,7 +25,7 @@ php artisan migrate --seed
 php artisan serve
 ```
 
-The demo logins are `admin`, `keiron` and `ensemble`, all with the password `password`. Run the tests with `php artisan test` and fix the code style with `vendor/bin/pint`.
+The demo logins are `admin`, `keiron` and `ensemble`, all with the password `password`. Run the tests with `php artisan test`, fix the code style with `vendor/bin/pint` and check the types with `vendor/bin/phpstan analyse --memory-limit=1G`.
 
 ## Emails
 
@@ -37,26 +37,39 @@ Booking emails are sent by a command, which cron must run every minute on the se
 
 ## Deployment
 
-`.github/workflows/ci.yml` tests every pull request. On `main` it then moves the `release` branch to the tested commit and has cPanel's Git Version Control deploy it, as [readererer](https://github.com/adam-blakey/readererer) does. `.cpanel.yml` builds a new folder under `releases/`, migrates, and points `current` at it. The last three releases are kept.
+`.github/workflows/ci.yml` checks every pull request and push to `main`: code style, Larastan, the tests on SQLite and MySQL, and the security scans in `security.yml` (`composer audit`, Psalm, Semgrep and CodeQL), which also run weekly. Scan findings are under the repository's Security tab. Commit messages must follow [Conventional Commits](https://www.conventionalcommits.org).
 
-The deploy job is skipped until these are set in GitHub:
+It then has cPanel's Git Version Control deploy each site in turn, as [readererer](https://github.com/adam-blakey/readererer) does. A failure stops the sites after it.
 
-- repository variables `CPANEL_HOST`, `CPANEL_USER` and `APP_DOMAIN`;
-- secret `CPANEL_TOKEN`, a cPanel API token (best kept in the `production` environment, limited to `main`).
+| Environment | Deployed | Branch it pulls | Database |
+| --- | --- | --- | --- |
+| `dev` | The owner's pull requests, and `main` | The pull request's, or `main` | Wiped and filled with the demo logins each time |
+| `prod` | `main`, after `dev` and the security scans | `prod`, moved to the tested commit | Migrated |
+| `live` | `main`, after `prod` | `live`, moved to the tested commit | Migrated |
 
-On the server, once:
+`.cpanel.yml` builds a new folder under `releases/`, migrates, and points `current` at it. The last three releases are kept.
+
+In GitHub, create the environments `dev`, `prod` and `live`. Limit `prod` and `live` to the `main` branch, and add yourself as a required reviewer on `live` to approve each release by hand. Then set:
+
+- on each environment, the variable `APP_DOMAIN` and the secret `CPANEL_TOKEN`, a cPanel API token;
+- on the repository, the variable `CPANEL_USER`, or on each environment if they use different cPanel accounts;
+- last, on the repository, the variable `CPANEL_HOST`. Nothing is deployed until it is set. An environment can override it.
+
+Dev runs code that has not been merged, and a cPanel token gives access to the whole account, so dev should have its own cPanel account.
+
+On the server, once for each site:
 
 1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty.
-2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with `APP_ENV=production`, `APP_DEBUG=false`, the `https://` address as `APP_URL`, and an `APP_KEY` (`php artisan key:generate --show` on any copy).
+2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with the `https://` address as `APP_URL`, its own database, and its own `APP_KEY` (`php artisan key:generate --show` on any copy). On `prod` and `live`, set `APP_ENV=production` and `APP_DEBUG=false`. On `dev`, set `APP_ENV=dev`, `APP_DEBUG=false` and `MAIL_MAILER=log`: **`APP_ENV=dev` makes every deploy wipe the database**, and anyone can log in with the demo logins.
 3. Set the domain's PHP version to 8.5. After the first deploy, set its document root to `~/domains/<domain>/current/public`.
 
 ### Moving from the old PHP app
 
-The app uses the old app's `logins` and `bookings` tables as they are, and existing passwords keep working. The first deploy adds a `password_resets` table and turns the HTML entities the old app stored in names and locations back into plain text. The old app prints that text unescaped, so it must never run on the database again. In this order:
+The app uses the old app's `logins` and `bookings` tables as they are, and existing passwords keep working. The first deploy to `live` adds a `password_resets` table and turns the HTML entities the old app stored in names and locations back into plain text. The old app prints that text unescaped, so it must never run on the database again. In this order:
 
 1. Take the old app offline: remove the cron entry for `cron.php` and move the old files out of the web root (and out of `~/domains/<domain>`, if they are there). Keep `config.php` for its settings.
 2. Back up the database.
-3. Follow the server steps above, filling in `shared/.env` from the table below, and run the first deploy.
+3. Follow the server steps above for the `live` site, filling in `shared/.env` from the table below, and run its first deploy.
 4. Set the document root, check that you can log in, then add the new cron entry from "Emails".
 5. Delete the old files. The `logins_sessions` and `password_reset_tokens` tables are no longer used and can be dropped.
 
