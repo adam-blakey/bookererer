@@ -44,12 +44,12 @@ It then has cPanel's Git Version Control deploy each site in turn, as [readerere
 | Environment | Deployed | Branch it pulls | Database |
 | --- | --- | --- | --- |
 | `dev` | The owner's pull requests, and `main` | The pull request's, or `main` | Wiped and filled with the demo logins each time |
-| `prod` | `main`, after `dev` and the security scans | `prod`, moved to the tested commit | Migrated |
-| `live` | `main`, after `prod` | `live`, moved to the tested commit | Migrated |
+| `qa` | `main`, after `dev` and the security scans | `qa`, moved to the tested commit | Migrated |
+| `live` | `main`, after `qa` | `live`, moved to the tested commit | Migrated |
 
 `.cpanel.yml` builds a new folder under `releases/`, migrates, and points `current` at it. The last three releases are kept.
 
-In GitHub, create the environments `dev`, `prod` and `live`. Limit `prod` and `live` to the `main` branch, and add yourself as a required reviewer on `live` to approve each release by hand. Then set:
+In GitHub, create the environments `dev`, `qa` and `live`. Limit `qa` and `live` to the `main` branch, and add yourself as a required reviewer on `live` to approve each release by hand. Then set:
 
 - on each environment, the variable `APP_DOMAIN` and the secret `CPANEL_TOKEN`, a cPanel API token;
 - on the repository, the variable `CPANEL_USER`, or on each environment if they use different cPanel accounts;
@@ -60,7 +60,7 @@ Dev runs code that has not been merged, and a cPanel token gives access to the w
 On the server, once for each site:
 
 1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty.
-2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with the `https://` address as `APP_URL`, its own database, and its own `APP_KEY` (`php artisan key:generate --show` on any copy). On `prod` and `live`, set `APP_ENV=production` and `APP_DEBUG=false`. On `dev`, set `APP_ENV=dev`, `APP_DEBUG=false` and `MAIL_MAILER=log`: **`APP_ENV=dev` makes every deploy wipe the database**, and anyone can log in with the demo logins.
+2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with the `https://` address as `APP_URL`, its own database, and its own `APP_KEY` (`php artisan key:generate --show` on any copy). Set `APP_DEBUG=false`, and `APP_ENV` to `dev`, `qa`, or `production` on `live`. On `dev` and `qa`, set `MAIL_MAILER=log` so that no real emails are sent. **`APP_ENV=dev` makes every deploy wipe the database**, and anyone can log in to dev with the demo logins.
 3. Set the domain's PHP version to 8.5. After the first deploy, set its document root to `~/domains/<domain>/current/public`.
 
 ### Moving from the old PHP app

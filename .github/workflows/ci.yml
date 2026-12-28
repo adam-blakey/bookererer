@@ -53,7 +53,7 @@ jobs:
       github.event.pull_request.user.login == github.repository_owner && github.actor == github.repository_owner))
     needs: test
     runs-on: ubuntu-24.04
-    # Queued, as a cancelled run on main would not reach prod.
+    # Queued, as a cancelled run on main would not reach qa.
     concurrency:
       group: deploy-dev
       queue: max
@@ -108,25 +108,25 @@ jobs:
             curl -sS --fail -o /dev/null --retry 5 --retry-delay 10 --max-time 30 "https://$DOMAIN/$path"
           done
 
-  deploy_prod:
+  deploy_qa:
     if: github.ref == 'refs/heads/main'
     needs: [deploy_dev, security]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: deploy-prod
+    concurrency: deploy-qa
     environment:
-      name: prod
+      name: qa
       url: https://${{ vars.APP_DOMAIN }}
     env:
-      BRANCH: prod
+      BRANCH: qa
       CPANEL_HOST: ${{ vars.CPANEL_HOST }}
       CPANEL_USER: ${{ vars.CPANEL_USER }}
       DOMAIN: ${{ vars.APP_DOMAIN }}
     steps: *deploy
 
   deploy_live:
-    needs: deploy_prod
+    needs: deploy_qa
     runs-on: ubuntu-24.04
     permissions:
       contents: write
