@@ -1,92 +1,70 @@
 # Bookererer
 
+Ensembles request bookings with Keiron Anderson, who accepts or declines them. A small [Laravel](https://laravel.com) app with no JavaScript and no asset build.
 
+A booking goes draft (0) → submitted (1) → declined (2) or accepted (3) → confirmed (4) → cancelled (5). Each change adds a row to `bookings` with the same `booking_ID`; the row with the highest status is the current one.
 
-## Getting started
+| `logins.user_level` | Can |
+| --- | --- |
+| 1, ensemble | Create, submit, confirm and cancel its own bookings |
+| 2, Keiron | Accept and decline bookings, create drafts for ensembles, and make his own (confirmed straight away) |
+| 3, administrator | All of the above, for anyone |
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+There is no page for adding logins. Insert a row into `logins`, then use "I forgot password" to set its password.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Development
 
-## Add your files
+Needs PHP 8.5 and Composer.
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate --seed
+php artisan serve
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/adam.blakey/bookererer.git
-git branch -M main
-git push -uf origin main
+
+The demo logins are `admin`, `keiron` and `ensemble`, all with the password `password`. Run the tests with `php artisan test` and fix the code style with `vendor/bin/pint`.
+
+## Emails
+
+Booking emails are sent by a command, which cron must run every minute on the server. A failed email is tried again on the next run.
+
+```bash
+* * * * * php ~/domains/<domain>/current/artisan bookings:send-emails --isolated
 ```
 
-## Integrate with your tools
+## Deployment
 
-- [ ] [Set up project integrations](https://gitlab.com/adam.blakey/bookererer/-/settings/integrations)
+`.github/workflows/ci.yml` tests every pull request. On `main` it then moves the `release` branch to the tested commit and has cPanel's Git Version Control deploy it, as [readererer](https://github.com/adam-blakey/readererer) does. `.cpanel.yml` builds a new folder under `releases/`, migrates, and points `current` at it. The last three releases are kept.
 
-## Collaborate with your team
+The deploy job is skipped until these are set in GitHub:
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Automatically merge when pipeline succeeds](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+- repository variables `CPANEL_HOST`, `CPANEL_USER` and `APP_DOMAIN`;
+- secret `CPANEL_TOKEN`, a cPanel API token (best kept in the `production` environment, limited to `main`).
 
-## Test and Deploy
+On the server, once:
 
-Use the built-in continuous integration in GitLab.
+1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty.
+2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with `APP_ENV=production`, `APP_DEBUG=false`, the `https://` address as `APP_URL`, and an `APP_KEY` (`php artisan key:generate --show` on any copy).
+3. Set the domain's PHP version to 8.5. After the first deploy, set its document root to `~/domains/<domain>/current/public`.
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing(SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### Moving from the old PHP app
 
-***
+The app uses the old app's `logins` and `bookings` tables as they are, and existing passwords keep working. The first deploy adds a `password_resets` table and turns the HTML entities the old app stored in names and locations back into plain text. The old app prints that text unescaped, so it must never run on the database again. In this order:
 
-# Editing this README
+1. Take the old app offline: remove the cron entry for `cron.php` and move the old files out of the web root (and out of `~/domains/<domain>`, if they are there). Keep `config.php` for its settings.
+2. Back up the database.
+3. Follow the server steps above, filling in `shared/.env` from the table below, and run the first deploy.
+4. Set the document root, check that you can log in, then add the new cron entry from "Emails".
+5. Delete the old files. The `logins_sessions` and `password_reset_tokens` tables are no longer used and can be dropped.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thank you to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+| Old `config.php` | `.env` |
+| --- | --- |
+| `base_url` | `APP_URL` |
+| `software_name`, `logo_url` | `APP_NAME`, `APP_LOGO_URL` |
+| `software_owner`, `home_url` | `APP_OWNER`, `APP_OWNER_URL` |
+| `db_host`, `db_name`, `db_username`, `db_password` | `DB_HOST`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, with `DB_CONNECTION=mysql` |
+| `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password` | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, with `MAIL_MAILER=smtp` and `MAIL_SCHEME=smtps` |
+| `email_from` | `MAIL_FROM_ADDRESS` |

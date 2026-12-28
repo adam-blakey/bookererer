@@ -1,0 +1,95 @@
+name: Test & Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: shivammathur/setup-php@2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
+      - uses: ramsey/composer-install@v4
+      - run: composer audit
+      - run: vendor/bin/pint --test
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test
+      # Production uses MySQL, which is on the runner image but not started.
+      - run: |
+          sudo systemctl start mysql
+          mysql -h 127.0.0.1 -uroot -proot -e 'create database bookererer_test'
+          php artisan test
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_DATABASE: bookererer_test
+          DB_USERNAME: root
+          DB_PASSWORD: root
+      # After the tests: a cached config would ignore the test environment.
+      - run: php artisan optimize
+
+  # Skipped until the CPANEL_HOST repository variable is set; see "Deployment" in README.md.
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.CPANEL_HOST != ''
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: deploy
+    environment:
+      name: production
+      url: https://${{ vars.APP_DOMAIN }}
+    env:
+      CPANEL_HOST: ${{ vars.CPANEL_HOST }}
+      CPANEL_USER: ${{ vars.CPANEL_USER }}
+      DOMAIN: ${{ vars.APP_DOMAIN }}
+    steps:
+      - name: Move the release branch, which the site pulls, to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release" -f sha="$GITHUB_SHA" \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/release -f sha="$GITHUB_SHA"
+      - name: Pull and deploy through cPanel's Git Version Control
+        env:
+          CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
+        run: |
+          test -n "$CPANEL_USER" -a -n "$DOMAIN" -a -n "$CPANEL_TOKEN"
+          repo="/home/$CPANEL_USER/domains/$DOMAIN"
+          call() {
+            curl -sS --fail-with-body --retry 3 -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/$1"
+          }
+          call "VersionControl/update?repository_root=$repo&branch=release" | tee update.json
+          jq -e '.status == 1 and (.data.deployable | tostring) == "1"' update.json > /dev/null || { echo '::error::cPanel says the repository is not deployable (invalid .cpanel.yml or uncommitted changes in the clone).'; exit 1; }
+          call "VersionControlDeployment/create?repository_root=$repo" | tee deploy.json
+          jq -e '.status == 1 and .data.deploy_id != null' deploy.json > /dev/null || { echo '::error::cPanel did not queue a deployment.'; exit 1; }
+          id=$(jq -r '.data.deploy_id | tostring' deploy.json)
+          log=$(jq -r '.data.log_path' deploy.json)
+          for _ in $(seq 60); do
+            sleep 10
+            state=$(call VersionControlDeployment/retrieve | jq -r --arg id "$id" '
+              def set: . != null and . != "" and . != 0 and . != "0";
+              .data[]? | select((.deploy_id | tostring) == $id) | .timestamps
+              | if (.succeeded | set) then "succeeded" elif (.failed | set) then "failed" elif (.canceled | set) then "canceled" else "running" end')
+            echo "Deployment $id: ${state:-not listed yet}"
+            case "$state" in
+              succeeded) exit 0 ;;
+              failed|canceled) echo "::error::The cPanel deployment $state. Its log is $log on the server (File Manager)."; exit 1 ;;
+            esac
+          done
+          echo "::error::The cPanel deployment did not finish within 10 minutes. Its log is $log on the server (File Manager)."
+          exit 1
+      - name: Check the site answers
+        run: |
+          for path in up login; do
+            curl -sS --fail -o /dev/null --retry 5 --retry-delay 10 --max-time 30 "https://$DOMAIN/$path"
+          done
