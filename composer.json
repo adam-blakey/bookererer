@@ -4,10 +4,11 @@
     "description": "Booking requests between ensembles and Keiron Anderson.",
     "require": {
         "php": "^8.5",
+        "fakerphp/faker": "^1.23",
         "laravel/framework": "^13.17"
     },
     "require-dev": {
-        "fakerphp/faker": "^1.23",
+        "larastan/larastan": "^3.10",
         "laravel/pint": "^1.27",
         "mockery/mockery": "^1.6",
         "nunomaduro/collision": "^8.6",

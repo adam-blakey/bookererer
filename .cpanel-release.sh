@@ -21,7 +21,12 @@ cd "$release"
 php artisan package:discover
 php artisan down --retry=5 --refresh=5
 trap 'php "$release/artisan" up' EXIT
-php artisan migrate --force
+# Dev holds only demo data, and its database may have migrations from another pull request.
+if grep -qx 'APP_ENV=dev' "$APP/shared/.env"; then
+    php artisan migrate:fresh --seed --force
+else
+    php artisan migrate --force
+fi
 php artisan optimize
 ln -sfn "releases/$n" "$APP/current.new"
 mv -T "$APP/current.new" "$APP/current"

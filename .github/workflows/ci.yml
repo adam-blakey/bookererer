@@ -19,8 +19,8 @@ jobs:
           php-version: '8.5'
           coverage: none
       - uses: ramsey/composer-install@v4
-      - run: composer audit
       - run: vendor/bin/pint --test
+      - run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
       - run: cp .env.example .env && php artisan key:generate
       - run: php artisan test
       # Production uses MySQL, which is on the runner image but not started.
@@ -37,28 +37,42 @@ jobs:
       # After the tests: a cached config would ignore the test environment.
       - run: php artisan optimize
 
-  # Skipped until the CPANEL_HOST repository variable is set; see "Deployment" in README.md.
-  deploy:
-    if: github.ref == 'refs/heads/main' && vars.CPANEL_HOST != ''
+  security:
+    uses: ./.github/workflows/security.yml
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+  # Skipped, with the jobs after it, until the CPANEL_HOST repository variable is set; see "Deployment" in README.md.
+  # Dev runs the pull request's code, so only the owner's own pull requests and pushes are deployed.
+  deploy_dev:
+    if: >-
+      vars.CPANEL_HOST != '' && (github.ref == 'refs/heads/main' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner && github.actor == github.repository_owner))
     needs: test
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    concurrency: deploy
+    # Queued, as a cancelled run on main would not reach qa.
+    concurrency:
+      group: deploy-dev
+      queue: max
     environment:
-      name: production
+      name: dev
       url: https://${{ vars.APP_DOMAIN }}
     env:
+      BRANCH: ${{ github.head_ref || 'main' }}
       CPANEL_HOST: ${{ vars.CPANEL_HOST }}
       CPANEL_USER: ${{ vars.CPANEL_USER }}
       DOMAIN: ${{ vars.APP_DOMAIN }}
-    steps:
-      - name: Move the release branch, which the site pulls, to the tested commit
+    steps: &deploy
+      - name: Move the branch that the site pulls to the tested commit
+        if: github.job != 'deploy_dev'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release" -f sha="$GITHUB_SHA" \
-            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/heads/release -f sha="$GITHUB_SHA"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" -f sha="$GITHUB_SHA" \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f sha="$GITHUB_SHA"
       - name: Pull and deploy through cPanel's Git Version Control
         env:
           CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
@@ -68,7 +82,7 @@ jobs:
           call() {
             curl -sS --fail-with-body --retry 3 -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/$1"
           }
-          call "VersionControl/update?repository_root=$repo&branch=release" | tee update.json
+          call "VersionControl/update?repository_root=$repo&branch=$(jq -rn '$ENV.BRANCH | @uri')" | tee update.json
           jq -e '.status == 1 and (.data.deployable | tostring) == "1"' update.json > /dev/null || { echo '::error::cPanel says the repository is not deployable (invalid .cpanel.yml or uncommitted changes in the clone).'; exit 1; }
           call "VersionControlDeployment/create?repository_root=$repo" | tee deploy.json
           jq -e '.status == 1 and .data.deploy_id != null' deploy.json > /dev/null || { echo '::error::cPanel did not queue a deployment.'; exit 1; }
@@ -93,3 +107,36 @@ jobs:
           for path in up login; do
             curl -sS --fail -o /dev/null --retry 5 --retry-delay 10 --max-time 30 "https://$DOMAIN/$path"
           done
+
+  deploy_qa:
+    if: github.ref == 'refs/heads/main'
+    needs: [deploy_dev, security]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: deploy-qa
+    environment:
+      name: qa
+      url: https://${{ vars.APP_DOMAIN }}
+    env:
+      BRANCH: qa
+      CPANEL_HOST: ${{ vars.CPANEL_HOST }}
+      CPANEL_USER: ${{ vars.CPANEL_USER }}
+      DOMAIN: ${{ vars.APP_DOMAIN }}
+    steps: *deploy
+
+  deploy_live:
+    needs: deploy_qa
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: deploy-live
+    environment:
+      name: live
+      url: https://${{ vars.APP_DOMAIN }}
+    env:
+      BRANCH: live
+      CPANEL_HOST: ${{ vars.CPANEL_HOST }}
+      CPANEL_USER: ${{ vars.CPANEL_USER }}
+      DOMAIN: ${{ vars.APP_DOMAIN }}
+    steps: *deploy

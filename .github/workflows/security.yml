@@ -1,0 +1,60 @@
+# Called by ci.yml, and run weekly to catch what is found in code that has not changed.
+name: Security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 6'
+
+permissions:
+  contents: read
+
+jobs:
+  php:
+    name: Composer audit and Psalm
+    runs-on: ubuntu-24.04
+    permissions: &scan
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: shivammathur/setup-php@2.41.0
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: psalm:6
+      - uses: ramsey/composer-install@v4
+        with:
+          composer-options: --no-scripts
+      - run: psalm --output-format=github --taint-analysis --report=results.sarif
+      - uses: github/codeql-action/upload-sarif@v4.39.7
+        with:
+          sarif_file: results.sarif
+      # Last, so that a vulnerable package does not hide what Psalm found.
+      - run: composer audit
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-24.04
+    permissions: *scan
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: pipx run semgrep scan --config p/php --metrics=off --sarif --output semgrep.sarif
+      - uses: github/codeql-action/upload-sarif@v4.39.7
+        with:
+          sarif_file: semgrep.sarif
+
+  # CodeQL does not support PHP, so it checks the workflows.
+  codeql:
+    name: CodeQL (actions)
+    runs-on: ubuntu-24.04
+    permissions: *scan
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: github/codeql-action/init@v4.39.7
+        with:
+          languages: actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4.39.7
