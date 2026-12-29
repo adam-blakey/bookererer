@@ -95,6 +95,7 @@ class AuthTest extends TestCase
                 && $notification->toMail($user)->actionUrl === url("/reset-password/{$token}?username=nswo");
         });
 
+        $this->travel(23)->hours();
         $this->get("/reset-password/{$token}?username=nswo")->assertOk()->assertSee('nswo');
         $reset = ['token' => $token, 'username' => 'nswo', 'password' => 'new & secret', 'password_confirmation' => 'new & secret'];
         $this->post('/reset-password', $reset)->assertRedirect('/login');
@@ -116,7 +117,7 @@ class AuthTest extends TestCase
         $reset(['password_confirmation' => 'different'])->assertSessionHasErrors('password');
         $reset(['token' => 'wrong'])->assertSessionHasErrors('username');
         $reset(['username' => 'other'])->assertSessionHasErrors('username');
-        $this->travel(61)->minutes();
+        $this->travel(24 * 60 + 1)->minutes();
         $reset([])->assertSessionHasErrors('username');
 
         $this->assertTrue(Hash::check('password', $user->fresh()->password));
