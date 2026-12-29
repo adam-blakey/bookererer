@@ -63,6 +63,31 @@ class BookingTest extends TestCase
             ->assertDontSee('Deleted concert');
     }
 
+    public function test_previous_dates_are_hidden_unless_asked_for(): void
+    {
+        $this->travelTo('2030-07-02 12:00');
+        Booking::factory()->create(['name' => 'Yesterday', 'datetime' => '2030-07-01 19:00', 'datetime_end' => '2030-07-01 23:59']);
+        Booking::factory()->create(['name' => 'This morning', 'datetime' => '2030-07-02 09:00', 'datetime_end' => '2030-07-02 10:00']);
+        $this->actingAs(User::factory()->create());
+
+        $this->get('/')->assertSee('This morning')->assertDontSee('Yesterday')->assertSee('value="1" checked', false);
+        $this->get('/?hide_past=0')->assertSee(['This morning', 'Yesterday'])->assertDontSee('value="1" checked', false);
+    }
+
+    public function test_the_list_has_pages_of_25_that_keep_the_sort_and_filter(): void
+    {
+        $ensemble = User::factory()->create();
+        foreach (range(1, 26) as $number) {
+            Booking::factory()->create(['name' => sprintf('Concert %02d', $number), 'booking_ensemble' => $ensemble->ID]);
+        }
+        $this->actingAs($ensemble);
+
+        $this->get('/?sort=name&order=ASC&hide_past=0')
+            ->assertSee(['Concert 01', 'Concert 25'])->assertDontSee('Concert 26')
+            ->assertSee(url('/?sort=name&order=ASC&hide_past=0&page=2'));
+        $this->get('/?sort=name&order=ASC&hide_past=0&page=2')->assertSee('Concert 26')->assertDontSee('Concert 25');
+    }
+
     public function test_unknown_sorts_are_ignored(): void
     {
         $this->actingAs(User::factory()->create());
