@@ -53,7 +53,7 @@ In GitHub, create the environments `dev`, `qa` and `live`. Limit `qa` and `live`
 
 - on each environment, the variable `APP_DOMAIN` and the secret `CPANEL_TOKEN`, a cPanel API token;
 - on the repository, the variable `CPANEL_USER`, or on each environment if they use different cPanel accounts;
-- last, on the repository, the variable `CPANEL_HOST`. Nothing is deployed until it is set. An environment can override it.
+- the variable `CPANEL_HOST` on the repository or on each environment if the cPanel hosts differ. Environment-level values are read after the job selects its environment.
 
 Dev runs code that has not been merged, and a cPanel token gives access to the whole account, so dev should have its own cPanel account.
 
