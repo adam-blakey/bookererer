@@ -12,6 +12,8 @@
 /releases
 /shared
 /.dep
+/error_log
+/public/error_log
 /public/storage
 /storage/*.key
 /vendor
