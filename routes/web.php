@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BookingController;
+use App\Http\Controllers\SettingsController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -23,6 +24,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/', [BookingController::class, 'index'])->name('bookings.index');
     Route::get('/bookings/create', [BookingController::class, 'create'])->name('bookings.create');
     Route::post('/bookings', [BookingController::class, 'store'])->name('bookings.store');
+
+    Route::middleware('can:manage-settings')->group(function () {
+        Route::view('/settings', 'settings')->name('settings');
+        Route::post('/settings/test-email', [SettingsController::class, 'sendTestEmail'])->middleware('throttle:10,1')->name('settings.test-email');
+    });
 
     Route::where(['booking' => '[0-9]{1,18}', 'id' => '[0-9]{1,18}', 'bookingStatus' => '[0-5]'])->group(function () {
         Route::get('/bookings/{booking}/{bookingStatus}', [BookingController::class, 'edit'])->name('bookings.edit');

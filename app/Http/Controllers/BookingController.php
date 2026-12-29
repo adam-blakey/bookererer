@@ -30,6 +30,7 @@ class BookingController
     {
         $sort = in_array($request->query('sort'), array_keys(self::SORTS), true) ? $request->query('sort') : 'datetime';
         $order = $request->query('order') === 'ASC' ? 'ASC' : 'DESC';
+        $hidePast = $request->boolean('hide_past', true);
 
         return view('bookings.index', [
             'bookings' => Booking::current()
@@ -41,11 +42,16 @@ class BookingController
                     ->where('revisions.deleted', 0), 'first_created')
                 ->withCasts(['first_created' => 'datetime'])
                 ->with('ensemble')
+                ->when($hidePast, fn ($query) => $query->where('datetime_end', '>=', today()->timestamp))
                 ->orderBy($sort, strtolower($order))
-                ->get(),
+                // Keeps the order of equal rows the same from page to page.
+                ->orderBy('booking_ID')
+                ->paginate(25)
+                ->withQueryString(),
             'sorts' => self::SORTS,
             'sort' => $sort,
             'order' => $order,
+            'hidePast' => $hidePast,
         ]);
     }
 

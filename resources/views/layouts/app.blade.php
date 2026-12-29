@@ -15,11 +15,13 @@
         <div class="container-xl">
           <a href="{{ route('bookings.index') }}" class="navbar-brand">@include('layouts.logo')</a>
           <div class="d-flex align-items-center">
+            @can('manage-settings')<a href="{{ route('settings') }}" title="Settings" class="d-flex align-items-center text-reset">@endcan
             <span class="avatar avatar-sm" style="background-image: url('{{ auth()->user()->logo }}')"></span>
             <div class="px-2">
               <div>{{ auth()->user()->name }}</div>
               <div class="small text-muted">{{ auth()->user()->role() }}</div>
             </div>
+            @can('manage-settings')</a>@endcan
             <form method="post" action="{{ route('logout') }}">
               @csrf
               <button class="btn btn-sm">Logout</button>

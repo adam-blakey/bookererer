@@ -1,5 +1,6 @@
 <x-mail::message>
-# {{ $booking->status->emailHeading($booking->ensemble->name) }}
+{{-- Not a Markdown heading: that would format any * or _ in the name. --}}
+<h1>{{ $booking->status->emailHeading($booking->ensemble->name) }}</h1>
 
 Updated {{ $booking->updated_datetime->format('Y-m-d H:i') }}
 

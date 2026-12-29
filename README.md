@@ -8,7 +8,7 @@ A booking goes draft (0) → submitted (1) → declined (2) or accepted (3) → 
 | --- | --- |
 | 1, ensemble | Create, submit, confirm and cancel its own bookings |
 | 2, Keiron | Accept and decline bookings, create drafts for ensembles, and make his own (confirmed straight away) |
-| 3, administrator | All of the above, for anyone |
+| 3, administrator | All of the above, for anyone, and send a test email from the settings page (click your name) |
 
 There is no page for adding logins. Insert a row into `logins`, then use "I forgot password" to set its password.
 

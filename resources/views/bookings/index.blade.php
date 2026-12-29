@@ -8,7 +8,7 @@
         <a href="{{ route('bookings.create') }}" class="btn btn-primary ms-auto">Add booking</a>
       @endcan
     </div>
-    <form method="get" class="card-body border-bottom d-flex gap-2">
+    <form method="get" class="card-body border-bottom d-flex flex-wrap align-items-center gap-2">
       <select class="form-select w-auto" name="sort" aria-label="Sort by">
         @foreach ($sorts as $value => $text)
           <option value="{{ $value }}" @selected($value === $sort)>{{ $text }}</option>
@@ -18,7 +18,12 @@
         <option value="DESC">Desc.</option>
         <option value="ASC" @selected($order === 'ASC')>Asc.</option>
       </select>
-      <button class="btn btn-warning">Change sort</button>
+      <input type="hidden" name="hide_past" value="0">
+      <label class="form-check mb-0">
+        <input type="checkbox" class="form-check-input" name="hide_past" value="1" @checked($hidePast)>
+        <span class="form-check-label">Hide previous dates</span>
+      </label>
+      <button class="btn btn-warning">Update list</button>
     </form>
     <div class="table-responsive">
       <table class="table card-table table-vcenter text-nowrap">
@@ -38,7 +43,7 @@
           </tr>
         </thead>
         <tbody>
-          @foreach ($bookings as $booking)
+          @forelse ($bookings as $booking)
             @php
               $actions = array_filter($booking->status->next(), fn ($to) => auth()->user()->can('move', [$booking, $to]));
               $greyed = auth()->user()->user_level < App\Models\User::KEIRON && auth()->user()->ID !== $booking->booking_ensemble;
@@ -85,9 +90,14 @@
                 @endforelse
               </td>
             </tr>
-          @endforeach
+          @empty
+            <tr><td colspan="11" class="text-center text-muted">No bookings to show.</td></tr>
+          @endforelse
         </tbody>
       </table>
     </div>
+    @if ($bookings->hasPages())
+      <div class="card-footer">{{ $bookings->links() }}</div>
+    @endif
   </div>
 @endsection
