@@ -59,8 +59,8 @@ Dev runs code that has not been merged, and a cPanel token gives access to the w
 
 On the server, once for each site:
 
-1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty.
-2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with the `https://` address as `APP_URL`, its own database, and its own `APP_KEY` (`php artisan key:generate --show` on any copy). Set `APP_DEBUG=false`, and `APP_ENV` to `dev`, `qa`, or `production` on `live`. On `dev` and `qa`, set `MAIL_MAILER=log` so that no real emails are sent. **`APP_ENV=dev` makes every deploy wipe the database**, and anyone can log in to dev with the demo logins.
+1. In cPanel's Git Version Control, clone this repository to `~/domains/<domain>`, which must be empty. Then run `chmod 755 ~/domains/<domain>`: cPanel creates the folder closed to the web server, which then answers every address with a 404.
+2. Create `~/domains/<domain>/shared/.env` from `.env.example`, with the `https://` address as `APP_URL`, its own database, and its own `APP_KEY` (`php artisan key:generate --show` on any copy). Run `chmod 600` on it. Set `APP_DEBUG=false`, and `APP_ENV` to `dev`, `qa`, or `production` on `live`. On `dev` and `qa`, set `MAIL_MAILER=log` so that no real emails are sent. **`APP_ENV=dev` makes every deploy wipe the database**, and anyone can log in to dev with the demo logins.
 3. Set the domain's PHP version to 8.5. After the first deploy, set its document root to `~/domains/<domain>/current/public`.
 
 ### Moving from the old PHP app
