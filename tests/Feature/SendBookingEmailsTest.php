@@ -84,6 +84,15 @@ class SendBookingEmailsTest extends TestCase
         Mail::assertSent(BookingUpdated::class, fn ($mail) => $mail->hasCc('keiron@example.com'));
     }
 
+    public function test_names_are_not_formatted_as_markdown(): void
+    {
+        $ensemble = User::factory()->create(['name' => "O'Brien *Brass* & Wind"]);
+
+        (new BookingUpdated(Booking::factory()->create(['booking_ensemble' => $ensemble->ID])))
+            ->assertSeeInHtml("ACTION: O'Brien *Brass* &amp; Wind to submit booking", false)
+            ->assertSeeInText("ACTION: O'Brien *Brass* & Wind to submit booking");
+    }
+
     public function test_the_plain_text_email_is_readable(): void
     {
         $booking = Booking::factory()->create(['name' => "Bob's gig", 'location' => 'Town Hall']);
