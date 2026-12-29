@@ -41,6 +41,8 @@ Booking emails are sent by a command, which cron must run every minute on the se
 
 It then has cPanel's Git Version Control deploy each site in turn, as [readererer](https://github.com/adam-blakey/readererer) does. A failure stops the sites after it.
 
+The host's bot protection sometimes blocks GitHub's runners from the cPanel API. The deploy then tries again every minute for 10 minutes. If it still fails, re-run the failed jobs, which uses another runner. The lasting fix is for the host to exempt the cPanel API (port 2083) for the account.
+
 | Environment | Deployed | Branch it pulls | Database |
 | --- | --- | --- | --- |
 | `dev` | The owner's pull requests, and `main` | The pull request's, or `main` | Wiped and filled with the demo logins each time |

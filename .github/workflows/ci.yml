@@ -75,13 +75,23 @@ jobs:
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" -f sha="$GITHUB_SHA" \
             || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f sha="$GITHUB_SHA"
       - name: Pull and deploy through cPanel's Git Version Control
+        timeout-minutes: 40
         env:
           CPANEL_TOKEN: ${{ secrets.CPANEL_TOKEN }}
         run: |
+          set -o pipefail
           test -n "$CPANEL_USER" -a -n "$DOMAIN" -a -n "$CPANEL_TOKEN"
           repo="/home/$CPANEL_USER/domains/$DOMAIN"
+          # The host's bot protection can answer with a web page before cPanel sees the request, so repeating it is safe.
           call() {
-            curl -sS --fail-with-body --retry 3 -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/$1"
+            for _ in $(seq 10); do
+              body=$(curl -sS --fail-with-body --retry 3 -H "Authorization: cpanel $CPANEL_USER:$CPANEL_TOKEN" "https://$CPANEL_HOST:2083/execute/$1") || { echo "$body"; return 1; }
+              grep -q '<title>One moment, please' <<< "$body" || { echo "$body"; return 0; }
+              echo "The host's bot protection blocked ${1%%\?*}. Trying again in a minute." >&2
+              sleep 60
+            done
+            echo "::error::The host's bot protection still blocks this runner after 10 minutes. Re-run the failed jobs to get another runner." >&2
+            return 1
           }
           call "VersionControl/update?repository_root=$repo&branch=$(jq -rn '$ENV.BRANCH | @uri')" | tee update.json
           jq -e '.status == 1 and (.data.deployable | tostring) == "1"' update.json > /dev/null || { echo '::error::cPanel says the repository is not deployable (invalid .cpanel.yml or uncommitted changes in the clone).'; exit 1; }
@@ -94,7 +104,7 @@ jobs:
             state=$(call VersionControlDeployment/retrieve | jq -r --arg id "$id" '
               def set: . != null and . != "" and . != 0 and . != "0";
               .data[]? | select((.deploy_id | tostring) == $id) | .timestamps
-              | if (.succeeded | set) then "succeeded" elif (.failed | set) then "failed" elif (.canceled | set) then "canceled" else "running" end')
+              | if (.succeeded | set) then "succeeded" elif (.failed | set) then "failed" elif (.canceled | set) then "canceled" else "running" end') || true
             echo "Deployment $id: ${state:-not listed yet}"
             case "$state" in
               succeeded) exit 0 ;;
