@@ -2,6 +2,8 @@
 
 Ensembles request bookings with Keiron Anderson, who accepts or declines them. A small [Laravel](https://laravel.com) app with no JavaScript and no asset build.
 
+![Bookings list](.github/screenshots/bookings.png)
+
 A booking goes draft (0) → submitted (1) → declined (2) or accepted (3) → confirmed (4) → cancelled (5). Each change adds a row to `bookings` with the same `booking_ID`; the row with the highest status is the current one.
 
 | `logins.user_level` | Can |
